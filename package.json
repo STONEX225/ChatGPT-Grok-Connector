@@ -1,0 +1,20 @@
+{
+  "name": "chatgpt-grok-connector",
+  "version": "1.0.0",
+  "private": false,
+  "description": "A small TypeScript connector for OpenAI GPT and xAI Grok chat APIs.",
+  "type": "module",
+  "scripts": {
+    "start": "tsx src/example.ts",
+    "build": "tsc",
+    "check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  }
+}
