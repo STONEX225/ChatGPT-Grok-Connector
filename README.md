@@ -1,53 +1,110 @@
 # ChatGPT-Grok-Connector
 
-A minimal TypeScript connector that sends a chat conversation to either xAI Grok or OpenAI GPT using their chat-completions APIs. It routes each request to one provider; it does not combine the models' answers.
+Connecteur TypeScript côté serveur pour envoyer une conversation à OpenAI GPT ou xAI Grok avec une interface unifiée. Chaque requête cible un seul fournisseur. Les clés API ne doivent jamais être exposées dans le navigateur.
 
-## Requirements
+## Fonctionnalités
 
-- Node.js 20 or newer
-- An API key from xAI, OpenAI, or both
-- A model identifier available to your account
+- API unifiée pour GPT et Grok, sélection du fournisseur et modèle.
+- Historique `system` / `user` / `assistant` transmis au fournisseur.
+- Réponses typées, liste des modèles, test de disponibilité et streaming SSE.
+- Validation des entrées, délai d'attente configurable, annulation avec `AbortSignal`.
+- Erreurs structurées (quota, HTTP, configuration, réseau, délai, annulation).
+- Limiteur en mémoire par processus et journalisation optionnelle sans contenu ni clé.
+- Tests automatisés sans appels réseau ni crédits API.
 
-## Setup
+## Architecture
+
+- `src/core/`: validation, erreurs et moteur du connecteur.
+- `src/types.ts`: types publics.
+- `src/index.ts`: exports de l'API.
+- `tests/`: tests avec le test runner Node natif et mocks `fetch`.
+- `docs/`: intégration Base44 et référence d'API.
+
+## Prérequis et installation
+
+Node.js 20 ou plus récent et npm.
 
 ```bash
 npm install
 cp .env.example .env
 ```
 
-Edit `.env` and set the API key for the provider you intend to use, plus `AI_PROVIDER` (`grok` or `gpt`) and `AI_MODEL`. Keep `.env` private; it is ignored by Git. Never put API keys in browser code or commit them.
+Modifiez `.env` avec les secrets du fournisseur utilisé et un identifiant de modèle accessible sur votre compte. Le fichier `.env` est ignoré par Git. Ne commitez jamais vos clés. Dans un hébergement, configurez-les dans le gestionnaire de secrets du serveur.
 
-## Run the example
-
-```bash
-npm start
-```
-
-## Use from TypeScript
+## Utilisation
 
 ```typescript
-import { chat } from "./src/ai-connector.js";
-import type { ChatMessage } from "./src/types.js";
+import { chat } from "chatgpt-grok-connector";
 
-const messages: ChatMessage[] = [
-  { role: "system", content: "Réponds en français." },
-  { role: "user", content: "Bonjour !" },
-];
-
-const answer = await chat({
-  provider: "grok", // or "gpt"
-  model: "your-model-id", // choose a model available to your account
-  messages,
+const result = await chat({
+  provider: "grok", // ou "gpt"
+  model: "MODEL_ID",
+  messages: [
+    { role: "system", content: "Tu es un assistant utile." },
+    { role: "user", content: "Bonjour !" },
+  ],
+  timeoutMs: 30_000,
 });
-
-console.log(answer);
+console.log(result.content);
 ```
 
-The connector reads `XAI_API_KEY` for Grok and `OPENAI_API_KEY` for GPT from the server process environment. In your own application, load environment variables using your deployment platform or a package such as `dotenv`.
+L'historique est fourni explicitement à chaque appel : conservez les messages précédents côté application et renvoyez-les selon vos règles de confidentialité et de taille.
 
-## Check
+### GPT
+
+Configurez `OPENAI_API_KEY`, puis utilisez `provider: "gpt"` et un identifiant de modèle disponible sur votre compte.
+
+### Grok
+
+Configurez `XAI_API_KEY`, puis utilisez `provider: "grok"` et un identifiant de modèle disponible sur votre compte.
+
+`AIConnector` accepte des fournisseurs personnalisés, options de modèle, délai, logger, fetch injectable et limitation locale :
+
+```typescript
+import { AIConnector } from "./src/index.js";
+const connector = new AIConnector({
+  timeoutMs: 45_000,
+  rateLimit: { maxRequests: 30, windowMs: 60_000 },
+  providers: { gpt: { models: ["MODEL_ID"] } },
+});
+const answer = await connector.chat({ provider: "gpt", model: "MODEL_ID", messages });
+```
+
+Pour découvrir les modèles, appelez `listModels("gpt")` ou `listModels("grok")`. `checkAvailability` vérifie la disponibilité via l'API modèles. `chatStream(options)` renvoie un `AsyncGenerator<string>`.
+
+## Variables d'environnement
+
+Voir [`.env.example`](.env.example). La bibliothèque lit les secrets dans `process.env` côté serveur. Les paramètres `AI_PROVIDER` et `AI_MODEL` ne sont utilisés que par l'exemple.
+
+## Base44
+
+Consultez [docs/BASE44.md](docs/BASE44.md) pour un exemple de fonction backend et les étapes de configuration des secrets. Le client appelle uniquement cette fonction backend ; il ne connaît jamais les clés des fournisseurs.
+
+## Vérifications, tests et compilation
 
 ```bash
 npm run check
+npm test
 npm run build
 ```
+
+Les tests utilisent des mocks et n'appellent pas les fournisseurs. Le build TypeScript ne vérifie pas les secrets ni la connectivité réelle. Les tests de production avec clés réelles sont à effectuer séparément, de façon contrôlée.
+
+## Déploiement
+
+Déployez le connecteur dans un environnement Node.js côté serveur. Définissez les clés dans le coffre de secrets de la plateforme, installez les dépendances, puis construisez avec `npm run build`. Ajoutez une couche d'authentification applicative avant d'exposer une route à des utilisateurs. Le limiteur intégré est local au processus : pour plusieurs instances, utilisez un limiteur distribué (par exemple Redis) et une authentification robuste.
+
+## Sécurité et limites
+
+- L'authentification entrante dépend de l'application qui expose l'API : cette bibliothèque n'est pas un serveur HTTP et ne peut pas authentifier les utilisateurs finaux.
+- Le limiteur mémoire est une protection de base, réinitialisée au redémarrage et non partagée entre instances. Configurez aussi les plafonds de dépenses côté fournisseur.
+- Le logger optionnel ne reçoit que des événements, fournisseur et statut HTTP ; ne lui transmettez pas les secrets.
+- Les fournisseurs peuvent avoir des limites, formats et disponibilités de modèles différents.
+
+## Dépannage
+
+- `CONFIGURATION`: vérifiez la variable secrète côté serveur.
+- `QUOTA_EXCEEDED`: contrôlez le quota, la facturation et les limites fournisseur.
+- `INVALID_INPUT`: vérifiez le modèle, les rôles et les tailles de messages.
+- `TIMEOUT`: augmentez `timeoutMs` prudemment ou réduisez la requête.
+- `PROVIDER_ERROR`: vérifiez statut et disponibilité du fournisseur sans publier de clé ni de contenu sensible.
